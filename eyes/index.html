@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <title>Nose face eyes</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- The face: everything is positioned by app.js in millimetres from the top centre of the screen -->
+  <div id="stage">
+    <div id="guide" hidden></div>
+    <div class="eye" id="eyeL">
+      <div class="iris"><div class="pupil"></div><div class="glint"></div><div class="glint small"></div></div>
+      <div class="lid upper"></div>
+      <div class="lid lower"></div>
+    </div>
+    <div class="eye" id="eyeR">
+      <div class="iris"><div class="pupil"></div><div class="glint"></div><div class="glint small"></div></div>
+      <div class="lid upper"></div>
+      <div class="lid lower"></div>
+    </div>
+  </div>
+
+  <div id="hint"><b>Tap to start</b>Long-press any time for settings</div>
+  <div id="live" title="Camera on"></div>
+
+  <!-- Settings: opens on a long-press -->
+  <div id="sheet" role="dialog" aria-label="Face settings">
+    <div class="top">
+      <h2>Face settings</h2>
+      <button class="b" id="reset">Reset</button>
+      <button class="b p" id="done">Done</button>
+    </div>
+    <p class="note">The faint shape is where the nose sits in front of the screen. Drag an eye to move both, or use the sliders. Settings are remembered on this phone.</p>
+
+    <div class="grp">
+      <h3>Eyes</h3>
+      <div class="row"><label for="eyeZ">Height</label><input type="range" id="eyeZ" min="95" max="140" step="0.5"><output for="eyeZ"></output></div>
+      <div class="row"><label for="eyeGap">Spacing</label><input type="range" id="eyeGap" min="24" max="54" step="0.5"><output for="eyeGap"></output></div>
+      <div class="row"><label for="eyeW">Size</label><input type="range" id="eyeW" min="10" max="26" step="0.5"><output for="eyeW"></output></div>
+      <div class="row"><label for="iris">Iris size</label><input type="range" id="iris" min="0.35" max="0.85" step="0.01"><output for="iris"></output></div>
+      <h3 class="sub">Iris colour</h3>
+      <div class="chips" id="irisChips"></div>
+    </div>
+
+    <div class="grp">
+      <h3>Following people</h3>
+      <label class="sw" for="follow">Watch people with the front camera<input type="checkbox" id="follow"></label>
+      <div class="row"><label for="dwell">Time on each</label><input type="range" id="dwell" min="1" max="8" step="0.5"><output for="dwell"></output></div>
+      <div class="row"><label for="gain">Eye movement</label><input type="range" id="gain" min="0.5" max="2" step="0.05"><output for="gain"></output></div>
+      <label class="sw" for="showPeek">Show what the camera sees<input type="checkbox" id="showPeek"></label>
+      <canvas id="peek" width="320" height="240" hidden></canvas>
+      <p id="camStatus">Camera off.</p>
+      <p class="note">The eyes aim between the person's eyes and blink when they blink. The camera picture stays on this phone: it is only used to find faces and is never saved or sent anywhere.</p>
+    </div>
+
+    <div class="grp">
+      <h3>Background</h3>
+      <div class="chips" id="bgChips"></div>
+    </div>
+
+    <div class="grp">
+      <h3>Behaviour</h3>
+      <label class="sw" for="sleepy">Gets sleepy when nobody is around<input type="checkbox" id="sleepy"></label>
+      <label class="sw" for="showGuide">Show nose outline in settings<input type="checkbox" id="showGuide"></label>
+    </div>
+
+    <div class="grp">
+      <h3>Phone position</h3>
+      <div class="row"><label for="topZ">Screen top</label><input type="range" id="topZ" min="140" max="175" step="0.5"><output for="topZ"></output></div>
+      <div class="row"><label for="scrW">Screen width</label><input type="range" id="scrW" min="55" max="75" step="0.1"><output for="scrW"></output></div>
+      <p class="note">Set for a Pixel 6a in a chunky case, screen facing the nose. Sizes are in millimetres; heights are measured up from the desk.</p>
+    </div>
+  </div>
+</body>
+</html>

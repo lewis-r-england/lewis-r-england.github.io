@@ -72,6 +72,7 @@ body {
   background: var(--irisColour, #6b4423);
   box-shadow: inset 0 0 0 calc(var(--iris, 50px) * 0.04) rgba(0, 0, 0, 0.35);
   will-change: transform;
+  transition: transform 0.13s cubic-bezier(0.25, 0.8, 0.3, 1);   /* quick, eased glances */
 }
 
 .pupil {
@@ -99,7 +100,9 @@ body {
   opacity: 0.7;
 }
 
-/* eyelids are painted in the background colour */
+/* Eyelids are painted in the background colour and slide over the eye.
+   app.js only adds or removes classes (closed, sleepy, surprised, happy) on .eye;
+   these transitions do the movement, so blinks stay smooth even when the page is busy. */
 .lid {
   position: absolute;
   background: var(--bg);
@@ -110,17 +113,34 @@ body {
   left: -20%;
   width: 140%;
   height: 200%;
-  bottom: 100%;          /* sits just above the eye; app.js slides it down */
+  bottom: 100%;                                   /* resting just above the eye */
   border-radius: 0 0 50% 50% / 0 0 12% 12%;
+  transform: translateY(calc(var(--h, 70px) * -0.1));
+  transition: transform 0.17s cubic-bezier(0.3, 0.6, 0.35, 1);   /* opening */
+}
+
+.eye.surprised .lid.upper { transform: translateY(calc(var(--h, 70px) * -0.3)); }
+
+.eye.sleepy .lid.upper {
+  transform: translateY(calc(var(--h, 70px) * 0.55));             /* half shut */
+  transition-duration: 0.45s;
+}
+
+.eye.closed .lid.upper {
+  transform: translateY(calc(var(--h, 70px) * 1.12));             /* fully shut */
+  transition: transform 0.085s cubic-bezier(0.55, 0, 0.9, 0.6);   /* closing is quicker */
 }
 
 .lid.lower {
   left: -4%;
   width: 108%;
   height: 100%;
-  top: 100%;             /* sits just below the eye; app.js lifts it for a smile */
+  top: 100%;                                      /* resting just below the eye */
   border-radius: 50%;
+  transition: transform 0.28s ease;
 }
+
+.eye.happy .lid.lower { transform: translateY(calc(var(--h, 70px) * -0.85)); }   /* smiling squint */
 
 /* ---------- start hint and camera light ---------- */
 

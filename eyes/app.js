@@ -1,7 +1,12 @@
 // Nose face eyes
 // Two animated eyes for a phone standing (screen towards the nose) behind the 3D-printed nose.
 // They blink and glance around, squint happily when tapped, and with camera permission
-// follow people's faces, taking turns between several people, and blink when the person they're watching blinks.
+// follow people's faces, taking turns between several people. They copy the person they're
+// watching: blinks, winks, and eyes held shut.
+//
+// All eyelid and iris movement is done with CSS transitions (see style.css). The browser runs
+// those smoothly on its own, even while face tracking keeps the page busy, so JavaScript only
+// switches classes on the eyes and says where the irises should point.
 
 "use strict";
 
@@ -84,6 +89,7 @@ function layout() {
     s.width = e.rx * 2 + "px";
     s.height = e.ry * 2 + "px";
     s.setProperty("--w", e.rx * 2 + "px");
+    s.setProperty("--h", e.ry * 2 + "px");
     s.setProperty("--iris", e.ri * 2 + "px");
     s.setProperty("--irisColour", S.irisC);
   }
@@ -93,80 +99,119 @@ function layout() {
                ...[...NOSE].reverse().map(([z, , r]) => [r, z]), [COLUMN, 40], [COLUMN, 0]];
   guide.style.clipPath = "polygon(" + pts.map(([x, z]) => `${X(x).toFixed(1)}px ${Y(z).toFixed(1)}px`).join(",") + ")";
   guide.hidden = !(S.showGuide && sheet.classList.contains("open"));
+  aimIrises();
 }
 
-// ---------- behaviour ----------
+
+// ---------- eye states: JavaScript decides, CSS animates ----------
 
 const now = () => performance.now();
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const clamp = (v, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 
-let look = { x: 0, y: 0 }, want = { x: 0, y: 0 }, nextLook = 0;
-let blinkStart = -1, nextBlink = now() + 1500;
-let happyUntil = 0, surpriseUntil = 0, lastSeen = now();
-let openness = 1, smile = 0;
-let target = null; // gaze from the camera {x, y}, or null
+// Reasons an eye is shut. Index 0 is the eye on the left of the screen, 1 the eye on the right.
+const closedBy = { blink: [false, false], mirror: [false, false] };
+let asleep = false, sleepy = false, happy = false, surprised = false;
+let happyTimer = 0, surpriseTimer = 0, lastSeen = now();
+let look = { x: 0, y: 0 }, target = null, nextLook = 0;
 
-function mood(t) {
-  if (t < surpriseUntil) return "surprised";
-  if (t < happyUntil) return "happy";
-  if (S.sleepy && !sheet.classList.contains("open")) {
-    const idle = t - lastSeen;
-    if (idle > 240000) return "asleep";
-    if (idle > 90000) return "sleepy";
-  }
-  return "idle";
+function refresh() {
+  eyes.forEach((e, i) => {
+    const c = e.el.classList;
+    c.toggle("closed", asleep || closedBy.blink[i] || closedBy.mirror[i]);
+    c.toggle("sleepy", sleepy && !asleep);
+    c.toggle("happy", happy);
+    c.toggle("surprised", surprised);
+  });
+  aimIrises();
 }
 
-function wake(t, wasAsleep) {
-  if (wasAsleep) { surpriseUntil = t + 900; happyUntil = t + 2400; blinkStart = -1; }
-}
-
-function frame() {
-  const t = now(), m = mood(t);
-
-  // where to look
-  if (target && m !== "asleep") {
-    want = { x: target.x, y: target.y };
-    nextLook = t + 1500;
-  } else if (t > nextLook && m !== "asleep") {
-    want = Math.random() < 0.35 ? { x: 0, y: 0 }
-         : { x: (Math.random() * 2 - 1) * 0.9, y: (Math.random() * 2 - 1) * 0.6 };
-    if (m === "sleepy") want.y = Math.max(want.y, 0.4);
-    nextLook = t + (reduceMotion ? 6000 : 900 + Math.random() * (m === "sleepy" ? 5000 : 3200));
-  }
-  const ease = reduceMotion ? 0.06 : (target ? 0.3 : 0.22);
-  look.x += (want.x - look.x) * ease;
-  look.y += (want.y - look.y) * ease;
-
-  // blinking
-  if (t > nextBlink && blinkStart < 0) {
-    blinkStart = t;
-    nextBlink = t + (m === "sleepy" ? 3500 : 1800) + Math.random() * 4500;
-    if (Math.random() < 0.15) nextBlink = t + 260; // occasional double blink
-  }
-  let blink = 0;
-  if (blinkStart >= 0) {
-    const d = (t - blinkStart) / (m === "sleepy" ? 420 : 170);
-    blink = d < 1 ? Math.sin(d * Math.PI) : 0;
-    if (d >= 1) blinkStart = -1;
-  }
-
-  const wantOpen = { idle: 1, happy: 0.95, surprised: 1.12, sleepy: 0.45, asleep: 0 }[m];
-  openness += (wantOpen - openness) * 0.12;
-  smile += ((m === "happy" ? 1 : 0) - smile) * 0.18;
-
+// Point the irises. CSS eases them there, so updates can be few and far between.
+function aimIrises() {
   for (const e of eyes) {
-    const { rx, ry, ri } = e;
-    const mx = rx - ri * 0.9, my = ry - ri * 0.9;
-    const lx = Math.max(-1, Math.min(1, look.x)), ly = Math.max(-1, Math.min(1, look.y));
-    e.iris.style.transform =
-      `translate(${lx * mx * (1 - smile * 0.6)}px, ${ly * my * (1 - smile) - smile * ry * 0.35}px)`;
-    const shut = Math.min(1, (1 - openness) + blink * openness);
-    e.upper.style.transform = `translateY(${(shut * 1.15 - (1 - shut) * 0.12) * ry * 2}px)`;
-    e.lower.style.transform = `translateY(${-smile * 0.85 * ry * 2}px)`;
+    const mx = e.rx - e.ri * 0.9, my = e.ry - e.ri * 0.9;
+    const x = clamp(look.x) * mx * (happy ? 0.4 : 1);
+    const y = happy ? -e.ry * 0.35 : clamp(look.y) * my;
+    const tf = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    if (e.iris.style.transform !== tf) e.iris.style.transform = tf;
   }
+}
 
-  requestAnimationFrame(frame);
+function lookAt(x, y) { look = { x, y }; aimIrises(); }
+
+// A blink: shut (85 ms in CSS), hold briefly, then open (170 ms in CSS).
+function blink(which = [0, 1], hold = 50) {
+  for (const i of which) closedBy.blink[i] = true;
+  refresh();
+  setTimeout(() => { for (const i of which) closedBy.blink[i] = false; refresh(); }, 85 + hold);
+}
+
+// Copying the person: an eye shuts when theirs does and opens when theirs does.
+// Each copied blink stays shut long enough to read as a whole blink, even a very quick one.
+const mirrorToken = [0, 0], mirrorAt = [0, 0];
+function mirrorEye(i, shut) {
+  if (shut) {
+    mirrorToken[i]++;                       // cancels a reopen that hasn't happened yet
+    if (!closedBy.mirror[i]) { closedBy.mirror[i] = true; mirrorAt[i] = now(); refresh(); }
+  } else if (closedBy.mirror[i]) {
+    const token = ++mirrorToken[i];
+    const wait = Math.max(0, mirrorAt[i] + 140 - now());
+    setTimeout(() => {
+      if (mirrorToken[i] !== token) return;
+      closedBy.mirror[i] = false;
+      refresh();
+    }, wait);
+  }
+}
+function releaseMirror() { mirrorEye(0, false); mirrorEye(1, false); }
+
+function setHappy(ms) {
+  happy = true; refresh();
+  clearTimeout(happyTimer);
+  happyTimer = setTimeout(() => { happy = false; refresh(); }, ms);
+}
+function setSurprised(ms) {
+  surprised = true; refresh();
+  clearTimeout(surpriseTimer);
+  surpriseTimer = setTimeout(() => { surprised = false; refresh(); }, ms);
+}
+function wake() {
+  if (!asleep && !sleepy) return false;
+  asleep = sleepy = false;
+  refresh();
+  setSurprised(800);
+  setTimeout(() => setHappy(1400), 650);
+  return true;
+}
+
+// Their own blinks, now and then, when nobody is being copied
+function scheduleBlink() {
+  const gap = (sleepy ? 3500 : 2000) + Math.random() * (target ? 7000 : 4500);
+  setTimeout(() => {
+    if (!asleep && !reduceMotion && !closedBy.mirror[0] && !closedBy.mirror[1]) {
+      blink();
+      if (Math.random() < 0.15) setTimeout(() => blink(), 320);   // occasional double blink
+    }
+    scheduleBlink();
+  }, gap);
+}
+
+// Mood and idle glances, checked a few times a second
+function tick() {
+  const t = now();
+  const open = sheet.classList.contains("open");
+  const idle = t - lastSeen;
+  const a = S.sleepy && !open && idle > 240000;
+  const s = S.sleepy && !open && !a && idle > 90000;
+  if (a !== asleep || s !== sleepy) { asleep = a; sleepy = s; if (asleep) releaseMirror(); refresh(); }
+
+  if (!target && !asleep && t > nextLook) {
+    const g = Math.random() < 0.35 ? { x: 0, y: 0 }
+            : { x: (Math.random() * 2 - 1) * 0.9, y: (Math.random() * 2 - 1) * 0.6 };
+    if (sleepy) g.y = Math.max(g.y, 0.4);
+    lookAt(g.x, g.y);
+    nextLook = t + (reduceMotion ? 6000 : 900 + Math.random() * (sleepy ? 5000 : 3200));
+  }
 }
 
 // ---------- camera: find faces and take turns looking at each ----------
@@ -231,6 +276,8 @@ function stopCamera() {
   live.classList.remove("on");
   target = null;
   tracks = [];
+  currentId = null;
+  releaseMirror();
   if (stream) { for (const tr of stream.getTracks()) tr.stop(); stream = null; }
   if (video) { video.srcObject = null; video = null; }
 }
@@ -238,7 +285,7 @@ function stopCamera() {
 async function loop() {
   if (!camOn || !video) return;
   const t = now();
-  if (t - lastSend > 50 && video.readyState >= 2) { // up to 20 checks a second, fast enough to catch blinks
+  if (t - lastSend > 66 && video.readyState >= 2) { // about 15 checks a second
     lastSend = t;
     try { await detector.send({ image: video }); } catch (e) { /* skip this frame */ }
   }
@@ -248,7 +295,8 @@ async function loop() {
 // Landmark numbers in MediaPipe's face mesh
 const EYE_R = { a: 33, b: 133, up: 159, down: 145, iris: 468 };   // the person's right eye
 const EYE_L = { a: 362, b: 263, up: 386, down: 374, iris: 473 };  // the person's left eye
-const BLINK_RATIO = 0.6;   // eye counts as shut below this fraction of its usual openness
+const SHUT = 0.55;   // an eye counts as shut below this fraction of its usual openness…
+const OPEN = 0.72;   // …and open again above this one
 
 function readFace(L, aspect) {
   const P = i => ({ x: L[i].x * aspect, y: L[i].y });             // undo the picture's squash for distances
@@ -261,8 +309,19 @@ function readFace(L, aspect) {
   return {
     x: (r.x + l.x) / 2, y: (r.y + l.y) / 2,                       // between the eyes
     w: maxX - minX, h: maxY - minY, bx: (minX + maxX) / 2, by: (minY + maxY) / 2,
-    ear: (openness(EYE_R) + openness(EYE_L)) / 2
+    earR: openness(EYE_R), earL: openness(EYE_L)
   };
+}
+
+// Follow one of the person's eyes: open/shut with hysteresis, against their own usual openness.
+// Returns true when the state changes.
+function updateEye(eye, ear) {
+  const ratio = ear / (eye.base || ear || 1);
+  let changed = false;
+  if (!eye.shut && ratio < SHUT) { eye.shut = true; changed = true; }
+  else if (eye.shut && ratio > OPEN) { eye.shut = false; changed = true; }
+  if (!eye.shut && ratio > 0.8) eye.base += (ear - eye.base) * (ear > eye.base ? 0.2 : 0.05); // learn while open
+  return changed;
 }
 
 function onResults(results) {
@@ -280,50 +339,56 @@ function onResults(results) {
       if (dist < bestDist && dist < Math.max(0.25, f.w * 1.5)) { bestDist = dist; best = tr; }
     }
     if (best) { Object.assign(best, f, { seen: t }); next.push(best); }
-    else next.push({ ...f, id: nextId++, seen: t, base: f.ear, shut: false, openSince: t });
+    else next.push({ ...f, id: nextId++, seen: t,
+                     right: { base: f.earR, shut: false }, left: { base: f.earL, shut: false } });
   }
   for (const tr of tracks) if (!next.includes(tr) && t - tr.seen < 700) next.push(tr); // ride out missed frames
   tracks = next;
   const visible = tracks.filter(tr => t - tr.seen < 700);
 
-  // blink spotting: compare each person's eye openness with their own usual openness
+  // each person's eyes, open or shut
   for (const tr of visible) {
     if (tr.seen !== t) continue;
-    const ratio = tr.ear / (tr.base || tr.ear || 1);
-    if (!tr.shut && ratio < BLINK_RATIO) {
-      tr.shut = true;
-      if (tr.id === currentId && t - tr.openSince > 150 && blinkStart < 0) { blinkStart = t; tr.flash = t; } // blink back
-    } else if (tr.shut && ratio > BLINK_RATIO + 0.15) {
-      tr.shut = false;
-      tr.openSince = t;
-    }
-    if (!tr.shut) tr.base += (tr.ear - tr.base) * 0.08;             // learn their usual openness while eyes are open
+    if (updateEye(tr.right, tr.earR) && tr.right.shut) tr.flash = t;
+    if (updateEye(tr.left, tr.earL) && tr.left.shut) tr.flash = t;
   }
 
   if (visible.length) {
-    const wasAsleep = ["asleep", "sleepy"].includes(mood(t));
-    wake(t, wasAsleep || (t - lastFaceAt > 5000 && !sheet.classList.contains("open")));
-    lastFaceAt = t;
     lastSeen = t;
+    if (!wake() && t - lastFaceAt > 5000 && !sheet.classList.contains("open")) setHappy(1200); // someone arrived
+    lastFaceAt = t;
 
     // stay on the current person; after the dwell time, move on to the next one
+    // (but not while they have an eye shut, so a held wink or closed eyes gets copied)
     let cur = visible.find(tr => tr.id === currentId);
-    if (!cur || (visible.length > 1 && t - currentSince > S.dwell * 1000)) {
+    const busy = cur && (cur.right.shut || cur.left.shut);
+    if (!cur || (!busy && visible.length > 1 && t - currentSince > S.dwell * 1000)) {
       const order = [...visible].sort((a, b) => a.id - b.id);
       const i = cur ? order.indexOf(cur) : -1;
       cur = order[(i + 1) % order.length];
       if (cur.id !== currentId) {
         currentId = cur.id;
         currentSince = t;
-        if (Math.random() < 0.6 && blinkStart < 0) blinkStart = t; // blink as the eyes switch
+        releaseMirror();
+        if (Math.random() < 0.6) blink();                        // blink as the eyes switch
       }
     }
-    // Aim between the person's eyes. The front camera's picture isn't mirrored:
+
+    // Copy them like a mirror: their right eye drives the eye on the right of the screen.
+    if (!asleep) {
+      mirrorEye(1, cur.right.shut);
+      mirrorEye(0, cur.left.shut);
+    }
+
+    // Aim between their eyes. The front camera's picture isn't mirrored:
     // someone on your right is on the left of the frame.
-    target = { x: (0.5 - cur.x) * 2 * S.gain, y: (cur.y - 0.5) * 2 * S.gain };
-  } else {
+    const tx = (0.5 - cur.x) * 2 * S.gain, ty = (cur.y - 0.5) * 2 * S.gain;
+    target = target ? { x: target.x * 0.35 + tx * 0.65, y: target.y * 0.35 + ty * 0.65 } : { x: tx, y: ty };
+    if (!asleep) lookAt(target.x, target.y);
+  } else if (target || currentId !== null) {
     target = null;
     currentId = null;
+    releaseMirror();
   }
 
   // optional preview in settings, mirrored like a selfie
@@ -414,15 +479,14 @@ stage.addEventListener("pointerup", ev => {
     startCamera();
   }
 
-  const t = now(), wasAsleep = ["asleep", "sleepy"].includes(mood(t));
+  const t = now();
   lastSeen = t;
-  const p = toMM(ev);
+  if (!wake()) setHappy(1600);
   if (!target) {
-    want = { x: Math.max(-1, Math.min(1, p.x / (S.scrW / 2))), y: Math.max(-0.8, Math.min(0.8, (S.eyeZ - p.z) / 40)) };
+    const p = toMM(ev);
+    lookAt(clamp(p.x / (S.scrW / 2)), clamp((S.eyeZ - p.z) / 40, -0.8, 0.8));
     nextLook = t + 1400;
   }
-  if (wasAsleep) wake(t, true); else happyUntil = t + 1600;
-  blinkStart = -1;
 });
 
 stage.addEventListener("pointercancel", () => { clearTimeout(pressTimer); dragging = false; });
@@ -503,4 +567,6 @@ $("reset").addEventListener("click", () => { S = { ...DEFAULTS }; sync(); layout
 addEventListener("resize", layout);
 
 layout();
-requestAnimationFrame(frame);
+refresh();
+setInterval(tick, 150);
+scheduleBlink();

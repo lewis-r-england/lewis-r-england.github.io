@@ -175,6 +175,23 @@ body {
 
 #live.on { opacity: 0.55; }
 
+/* shown briefly while the eyes are moved up or down */
+#readout {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 3%;
+  text-align: center;
+  font-size: 15px;
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+
+#readout.on { opacity: 0.9; }
+
 /* ---------- settings sheet ---------- */
 
 #sheet {

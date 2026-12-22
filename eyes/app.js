@@ -432,11 +432,39 @@ addEventListener("pagehide", stopCamera);
 
 // ---------- touch: tap = react, long-press = settings, drag eyes while settings are open ----------
 
-let pressTimer = 0, down = null, dragging = false;
+let pressTimer = 0, down = null, dragging = false, nudging = false;
 const toMM = ev => ({ x: ev.clientX / pxmm - S.scrW / 2, z: S.topZ - ev.clientY / pxmm });
 
+// Moving the eyes up or down without opening settings: drag vertically anywhere on the screen,
+// or press volume / arrow keys where the device passes them to the page (phone volume buttons usually aren't).
+const readout = document.createElement("div");
+readout.id = "readout";
+document.body.appendChild(readout);
+let readoutTimer = 0;
+function setEyeHeight(z) {
+  S.eyeZ = Math.round(Math.min(140, Math.max(95, z)) * 2) / 2;
+  layout();
+  const diff = S.eyeZ - DEFAULTS.eyeZ;
+  readout.textContent = diff === 0 ? "Eyes at default height"
+                      : `Eyes ${Math.abs(diff).toFixed(1).replace(/\.0$/, "")} mm ${diff > 0 ? "higher" : "lower"}`;
+  readout.classList.add("on");
+  clearTimeout(readoutTimer);
+  readoutTimer = setTimeout(() => readout.classList.remove("on"), 1200);
+}
+
+addEventListener("keydown", ev => {
+  if (sheet.classList.contains("open")) return;
+  const up = ["AudioVolumeUp", "VolumeUp", "ArrowUp", "PageUp"].includes(ev.key);
+  const dn = ["AudioVolumeDown", "VolumeDown", "ArrowDown", "PageDown"].includes(ev.key);
+  if (!up && !dn) return;
+  ev.preventDefault();
+  setEyeHeight(S.eyeZ + (up ? 0.5 : -0.5));
+  save();
+});
+
 stage.addEventListener("pointerdown", ev => {
-  down = { x: ev.clientX, y: ev.clientY };
+  down = { x: ev.clientX, y: ev.clientY, z: S.eyeZ };
+  nudging = false;
   if (sheet.classList.contains("open")) {
     const p = toMM(ev);
     if (Math.abs(Math.abs(p.x) - S.eyeGap / 2) < S.eyeW && Math.abs(p.z - S.eyeZ) < S.eyeW) {
@@ -445,6 +473,7 @@ stage.addEventListener("pointerdown", ev => {
     }
     return;
   }
+  stage.setPointerCapture(ev.pointerId);
   clearTimeout(pressTimer);
   pressTimer = setTimeout(() => { down = null; openSheet(); }, 650);
 });
@@ -458,12 +487,19 @@ stage.addEventListener("pointermove", ev => {
     layout();
     return;
   }
-  if (down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 12) clearTimeout(pressTimer);
+  if (!down) return;
+  const dx = ev.clientX - down.x, dy = ev.clientY - down.y;
+  if (!nudging && Math.hypot(dx, dy) > 12) {
+    clearTimeout(pressTimer);
+    if (Math.abs(dy) > Math.abs(dx) * 1.5) nudging = true;   // a vertical drag moves the eyes
+  }
+  if (nudging) setEyeHeight(down.z - dy / pxmm);             // 1 mm of finger = 1 mm of eyes
 });
 
 stage.addEventListener("pointerup", ev => {
   clearTimeout(pressTimer);
   if (dragging) { dragging = false; save(); return; }
+  if (nudging) { nudging = false; down = null; save(); return; }
   if (!down || sheet.classList.contains("open")) return;
   down = null;
 
@@ -489,7 +525,12 @@ stage.addEventListener("pointerup", ev => {
   }
 });
 
-stage.addEventListener("pointercancel", () => { clearTimeout(pressTimer); dragging = false; });
+stage.addEventListener("pointercancel", () => {
+  clearTimeout(pressTimer);
+  if (dragging || nudging) save();
+  dragging = nudging = false;
+  down = null;
+});
 
 // ---------- settings sheet ----------
 
